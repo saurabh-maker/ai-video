@@ -1010,6 +1010,117 @@ def add_sound(video, voice_wav, total, offsets, mood, final):
             last = e
     raise last
 
+
+# ---------- 6b. ANIMATED ALPHABET SHORTS (Manim: teacher "Didi", 3D pictures, writing pencil, sound effects) ----------
+# abc / swar / vyanjan Shorts are drawn as a real animation instead of AI pictures (kids_scene.py in the repo).
+# Pictures: Google Noto 3D emoji (Apache 2.0, free). Words without a 3D picture use an AI picture in a white frame.
+EMOJI_URL = "https://raw.githubusercontent.com/googlefonts/noto-emoji/main/3D/png/512/emoji_u{}.png"
+EMOJI = {   # word -> 3D picture code ("" = AI picture)
+    "Apple": "1f34e", "Ball": "26bd", "Cat": "1f431", "Dog": "1f436", "Elephant": "1f418", "Fish": "1f41f", "Goat": "1f410",
+    "Hat": "1f452", "Ice cream": "1f366", "Jug": "", "Kite": "1fa81", "Lion": "1f981", "Mango": "1f96d", "Nest": "1faba",
+    "Orange": "1f34a", "Parrot": "1f99c", "Queen": "1f478", "Rabbit": "1f407", "Sun": "1f31e", "Tiger": "1f405",
+    "Umbrella": "2602", "Van": "1f690", "Watch": "231a", "Xylophone": "", "Yak": "", "Zebra": "1f993",
+    "अनार": "", "आम": "1f96d", "इमली": "", "ईख": "", "उल्लू": "1f989", "ऊन": "1f9f6", "ऋषि": "", "एड़ी": "1f9b6",
+    "ऐनक": "1f453", "ओखली": "", "औरत": "1f469", "अंगूर": "1f347",
+    "कबूतर": "1f54a", "खरगोश": "1f407", "गमला": "1fab4", "घड़ी": "1f570", "चम्मच": "1f944", "छतरी": "2602", "जहाज़": "1f6a2",
+    "झंडा": "1f1ee_1f1f3", "टमाटर": "1f345", "ठेला": "", "डमरू": "", "ढोलक": "1fa98", "तरबूज़": "1f349", "थरमस": "",
+    "दरवाज़ा": "1f6aa", "धनुष": "", "नल": "1f6b0", "पतंग": "1fa81", "फल": "", "बतख़": "1f986", "भालू": "1f43b",
+    "मछली": "1f41f", "योग": "1f9d8", "रथ": "", "लट्टू": "", "वन": "1f333", "शेर": "1f981", "षट्कोण": "", "सेब": "1f34e",
+    "हाथी": "1f418", "क्षत्रिय": "1f934", "त्रिकोण": "1f53a", "ज्ञानी": "1f9d3",
+}
+ACTS = {   # small action for the picture
+    "walk": ["Cat", "Dog", "Goat", "Lion", "Rabbit", "Tiger", "Zebra", "खरगोश", "भालू", "शेर"],
+    "fly": ["Parrot", "Kite", "उल्लू", "कबूतर", "पतंग"],
+    "swim": ["Fish", "मछली", "बतख़", "जहाज़"],
+    "fall": ["Apple", "Mango", "Orange", "आम", "सेब"],
+    "bounce": ["Ball"],
+    "stomp": ["Elephant", "हाथी"],
+}
+ANIM_EXTRA = ["2b50", "270f", "1f31e", "2601", "1f33c", "1f337", "1f98b", "1f333", "1f30a", "1f4a6", "1f388", "1f308"]   # scene decoration
+HERE = Path(__file__).resolve().parent
+
+def use_animation():
+    return bool(SERIES and SERIES.get("alpha") and not LONG and os.environ.get("KIDS_ANIM", "yes").lower() != "no"
+                and (HERE / "kids_scene.py").exists())
+
+def get_emoji(code, dst_dir):
+    dst = dst_dir / f"emoji_u{code}.png"
+    if dst.exists(): return True
+    for _ in range(3):
+        try:
+            r = requests.get(EMOJI_URL.format(code), timeout=60)
+            if r.status_code == 200 and len(r.content) > 2000:
+                dst.write_bytes(r.content); return True
+        except Exception:
+            time.sleep(3)
+    return False
+
+def make_sfx(d):
+    # small sound effects made by the code (no copyright): pop, boing, ding, whoosh, thud, sparkle
+    def save(n, a):
+        a = a / (np.max(np.abs(a)) + 1e-9) * 0.7
+        write_wav_rate(d / f"sfx_{n}.wav", a, SR)
+    rng = np.random.default_rng(1)
+    t = np.arange(int(0.18 * SR)) / SR; save("pop", np.sin(2 * np.pi * (900 - 3000 * t) * t) * np.exp(-t / 0.04))
+    t = np.arange(int(0.45 * SR)) / SR; save("boing", np.sin(2 * np.pi * (180 + 120 * np.sin(2 * np.pi * 9 * t)) * t) * np.exp(-t / 0.15))
+    t = np.arange(int(0.8 * SR)) / SR; save("ding", (np.sin(2 * np.pi * 1568 * t) + 0.5 * np.sin(2 * np.pi * 2093 * t)) * np.exp(-t / 0.25))
+    t = np.arange(int(0.6 * SR)) / SR; save("whoosh", rng.standard_normal(len(t)) * np.sin(np.pi * t / 0.6) ** 2 * 0.5)
+    t = np.arange(int(0.5 * SR)) / SR; save("thud", np.sin(2 * np.pi * (70 - 40 * t) * t) * np.exp(-t / 0.12))
+    t = np.arange(int(1.0 * SR)) / SR
+    save("sparkle", sum(np.sin(2 * np.pi * f * t) * np.exp(-((t - dl) % 1) / 0.08) * (t > dl) for f, dl in [(2093, 0), (2637, .12), (3136, .24), (4186, .36)]))
+
+def build_animated(script):
+    rows, hi = alpha_letters(), LANG == "hi"
+    work = (OUT / "anim").resolve(); (work / "em").mkdir(parents=True, exist_ok=True)
+    make_sfx(work)
+    for c in ANIM_EXTRA:
+        get_emoji(c, work / "em")
+    items = []
+    for n, (L, word, pic) in enumerate(rows):
+        it = {"big": L if hi else f"{L}{L.lower()}", "word": word}
+        if word:
+            code = EMOJI.get(word, "")
+            if code and get_emoji(code, work / "em"):
+                it["emoji"] = code
+            else:   # no 3D picture -> AI picture (Cloudflare / NVIDIA / Pollinations, as before)
+                raw = work / f"pic{n}.png"
+                make_image(f"{pic}, single object centered, plain white background", raw, n)
+                it["image"] = str(raw)
+            it["act"] = next((k for k, v in ACTS.items() if word in v), "pop")
+        items.append(it)
+    first, last = rows[0][0], rows[-1][0]
+    spec = {"channel": CHANNEL_NAME, "emoji_dir": str(work / "em"), "sfx_dir": str(work),
+            "title_big": f"{first} - {last}", "title_small": "चलो सीखें!" if hi else "Let's learn!",
+            "end_text": "शाबाश!" if hi else "Well done!", "items": items}
+    # voices: the same narration lines as before (intro, one per letter, recap) -> Edge voice
+    voice = {}
+    keys = ["intro"] + [f"i{n}" for n in range(len(rows))] + ["outro"]
+    for k, sc in zip(keys, script["scenes"]):
+        mp3 = work / f"v_{k}.mp3"
+        make_voice(sc["narration"], mp3)
+        voice[k] = {"file": str(mp3), "dur": audio_len(mp3)}
+    (work / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    (work / "voice.json").write_text(json.dumps(voice, ensure_ascii=False), encoding="utf-8")
+    print("drawing the animation (Manim)...")
+    p = subprocess.run(["manim", "-qh", "--disable_caching", "--media_dir", str(work / "media"), "-o", "anim.mp4",
+                        str(HERE / "kids_scene.py"), "Kids"], cwd=str(work), capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("Manim failed:\n" + p.stderr[-3000:])
+    anim = next((work / "media").rglob("anim.mp4"))
+    # soft music under the voice (same music list as the other videos)
+    final = OUT / "final.mp4"
+    track, credit = get_music("playful")
+    if track:
+        run(["ffmpeg", "-y", "-i", str(anim), "-stream_loop", "-1", "-i", str(track), "-filter_complex",
+             f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume={MUSIC_VOL * 0.8}[m];"
+             "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[v1][v2];"
+             "[m][v2]sidechaincompress=threshold=0.02:ratio=10:attack=10:release=600[md];"
+             "[v1][md]amix=inputs=2:duration=first:normalize=0[a]",
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(final)])
+    else:
+        run(["ffmpeg", "-y", "-i", str(anim), "-c", "copy", str(final)])
+    return final
+
 # ===== RUN =====
 def build_video(script):
     if SERIES and SERIES.get("character"):
@@ -1076,7 +1187,14 @@ print("1/3 writing script...")
 script = write_script()
 (OUT / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
 print("2/3 building scenes...")
-final = build_video(script)
+if use_animation():
+    try:
+        final = build_animated(script)
+    except Exception as e:   # animation failed -> make the video the old way, so the day is never missed
+        print("animation failed, making the picture video instead:", str(e)[:800])
+        final = build_video(script)
+else:
+    final = build_video(script)
 print("3/3 DONE ->", final)
 
 # title + description for the GitHub release (your site) and YouTube
